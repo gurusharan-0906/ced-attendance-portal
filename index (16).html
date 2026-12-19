@@ -1844,20 +1844,28 @@
       adminPin: 'admin123',
       recoveryEmail: 'ced@annauniv.edu',
       domains: [
-        'Artificial Intelligence',
+        'Entrepreneurship',
+        'Business Management',
+        'Marketing and Sales',
+        'Finance and Accounting',
         'Data Analytics',
-        'Full Stack Development',
-        'Clean Energy',
+        'Artificial Intelligence and Machine Learning',
         'Internet of Things',
-        'Financial Technology',
-        'Agricultural Robotics',
-        'Sustainable Infrastructure'
+        'Software Development'
       ],
       certificate: { minPct: 75, place: 'Chennai', signature: '' },
       maxTeam: 3,                        // interns allowed on one shared project
       selfRegister: 'approve',           // approve | open | off — how interns join from the sign-in page
       invite: null                       // filled from INVITE_DEFAULTS on load
     };
+    /* The list this app shipped with before the domains were reworked. A saved database still
+       carrying it word for word has never been edited, so it is replaced with the current list;
+       a list CED has added to or trimmed is theirs and is left exactly as it is. */
+    const LEGACY_DOMAINS = ['Artificial Intelligence', 'Data Analytics', 'Full Stack Development', 'Clean Energy',
+      'Internet of Things', 'Financial Technology', 'Agricultural Robotics', 'Sustainable Infrastructure'];
+    const sameList = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length
+      && a.every((v, i) => String(v).trim().toLowerCase() === String(b[i]).trim().toLowerCase());
+
     let DB = { roster: [], records: [], settings: JSON.parse(JSON.stringify(DEFAULTS)), tokens: {}, reports: [], reportdata: {}, certs: {}, tasks: [], logs: [] };
 
     const STORE = (() => {
@@ -1913,6 +1921,7 @@
       st.invite = Object.assign({}, INVITE_DEFAULTS, d.settings?.invite || {});
       st.domains = Array.isArray(d.settings?.domains) && d.settings.domains.length
         ? d.settings.domains.slice() : DEFAULTS.domains.slice();
+      if (sameList(st.domains, LEGACY_DOMAINS)) st.domains = DEFAULTS.domains.slice();
       if (!st.adminPin || st.adminPin === 'ced2026') st.adminPin = 'admin123';
       if (!st.recoveryEmail) st.recoveryEmail = (st.invite && st.invite.contact) || 'ced@annauniv.edu';
       return Object.assign({}, d, {                 // sections this version does not know about are kept as they are
@@ -2818,7 +2827,11 @@
       <div class="pills" style="margin-top:-4px">${[['2 weeks', 14, 0], ['1 month', 0, 1], ['2 months', 0, 2], ['3 months', 0, 3], ['6 months', 0, 6]].map(([l, d, m]) =>
         `<button type="button" class="pill" onclick="suEndBy(${d},${m})">${l}</button>`).join('')}</div>
       <div class="grid2">
-        <div class="field"><label>Project domain *</label>${domainSelectHTML('su_domain', f.domain, { allowOther: true, onChange: "suField('domain',readDomainField('su_domain'))" })}</div>
+        <div class="field"><label>Project domain *</label>${domainSelectHTML('su_domain', f.domain, {
+          allowOther: true,
+          onChange: "suField('domain',readDomainField('su_domain'))",
+          onOtherInput: "suField('domain',this.value)"
+        })}</div>
         <div class="field"><label for="su_mentor">Mentor at CED</label>
           <input class="input" id="su_mentor" value="${esc(f.mentor)}" placeholder="If you know who it is" oninput="suField('mentor',this.value)"></div>
       </div>
@@ -4576,7 +4589,7 @@
         },
         {
           'Name': 'Arun Kumar', 'Mobile Number': '9840000002', 'Register No': '2026CED002', 'Email': 'arun@example.com',
-          'Department': 'B.E. CSE', 'College': 'MIT, Anna University', 'Project Domain': 'Clean Energy', 'Team': 'CleanFutures',
+          'Department': 'B.E. CSE', 'College': 'MIT, Anna University', 'Project Domain': 'Internet of Things', 'Team': 'Sense Works',
           'Mentor': 'Dr. R. Selvan', 'Start Date': '2026-07-15', 'End Date': '2026-09-15',
           'Project Title': 'Solar usage monitor', 'What they did': '', 'Days Present': '', 'Working Days': ''
         }
@@ -4590,12 +4603,12 @@
         if (!confirm(`Replace the current roster (${DB.roster.length} interns) and ${DB.records.length} attendance entries with made-up sample data? This cannot be undone.`)) return;
       }
       const names = [
-        ['Sashi Kumar N', 'FintechBharat', 'B.Tech Information Technology', 'Velammal Engineering College', 'Artificial Intelligence', 'Dr. G.S. Mahalakshmi'],
-        ['Arun Kumar', 'CleanFutures', 'B.E. Computer Science', 'MIT, Anna University', 'Clean Energy Systems', 'Dr. R. Selvan'],
-        ['Divya Shree', 'FintechBharat', 'MBA', 'CEG, Anna University', 'Financial Technology', 'Dr. G.S. Mahalakshmi'],
-        ['Karthik S', 'AgriTech', 'B.E. Electronics', 'SSN College of Engineering', 'Internet of Things', 'Prof. K. Anand'],
-        ['Meera Nair', 'CleanFutures', 'B.Tech Civil', 'ACT, Anna University', 'Sustainable Infrastructure', 'Dr. R. Selvan'],
-        ['Rahul Vetri', 'AgriTech', 'B.E. Mechanical', 'Velammal Engineering College', 'Agricultural Robotics', 'Prof. K. Anand']];
+        ['Sashi Kumar N', 'Insight 3', 'B.Tech Information Technology', 'Velammal Engineering College', 'Data Analytics', 'Dr. G.S. Mahalakshmi'],
+        ['Arun Kumar', 'Insight 3', 'B.E. Computer Science', 'MIT, Anna University', 'Artificial Intelligence and Machine Learning', 'Dr. R. Selvan'],
+        ['Divya Shree', 'Venture Lab', 'MBA', 'CEG, Anna University', 'Entrepreneurship', 'Dr. G.S. Mahalakshmi'],
+        ['Karthik S', 'Sense Works', 'B.E. Electronics', 'SSN College of Engineering', 'Internet of Things', 'Prof. K. Anand'],
+        ['Meera Nair', 'Venture Lab', 'MBA', 'ACT, Anna University', 'Business Management', 'Dr. R. Selvan'],
+        ['Rahul Vetri', 'Sense Works', 'B.E. Mechanical', 'Velammal Engineering College', 'Marketing and Sales', 'Prof. K. Anand']];
       const today = new Date();
       DB.roster = names.map(([name, team, dept, college, domain, mentor], i) => {
         const s = new Date(today); s.setDate(s.getDate() - (30 + i * 6));
