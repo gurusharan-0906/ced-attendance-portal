@@ -1629,6 +1629,56 @@
     }
     @media (max-width: 380px) { .brand span { display: none } }
 
+    .teambox {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 14px
+    }
+
+    .teamrow {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px
+    }
+
+    .tm {
+      font-size: 13px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--bg);
+      border: 1px solid var(--line)
+    }
+
+    .tm.me {
+      background: var(--ink);
+      color: #fff;
+      border-color: var(--ink)
+    }
+
+    .linkbtn {
+      font: inherit;
+      font-weight: 600;
+      color: var(--dusk);
+      background: none;
+      border: 0;
+      padding: 0;
+      cursor: pointer;
+      text-decoration: underline
+    }
+
+    .teamchip {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: #eef0fb;
+      color: #4a4fc4;
+      margin-left: 6px;
+      vertical-align: middle
+    }
+
     .subline.warn {
       color: #9a6314;
       font-weight: 600
@@ -1794,18 +1844,28 @@
       adminPin: 'admin123',
       recoveryEmail: 'ced@annauniv.edu',
       domains: [
-        'Artificial Intelligence',
+        'Entrepreneurship',
+        'Business Management',
+        'Marketing and Sales',
+        'Finance and Accounting',
         'Data Analytics',
-        'Full Stack Development',
-        'Clean Energy',
+        'Artificial Intelligence and Machine Learning',
         'Internet of Things',
-        'Financial Technology',
-        'Agricultural Robotics',
-        'Sustainable Infrastructure'
+        'Software Development'
       ],
       certificate: { minPct: 75, place: 'Chennai', signature: '' },
+      maxTeam: 3,                        // interns allowed on one shared project
+      selfRegister: 'approve',           // approve | open | off — how interns join from the sign-in page
       invite: null                       // filled from INVITE_DEFAULTS on load
     };
+    /* The list this app shipped with before the domains were reworked. A saved database still
+       carrying it word for word has never been edited, so it is replaced with the current list;
+       a list CED has added to or trimmed is theirs and is left exactly as it is. */
+    const LEGACY_DOMAINS = ['Artificial Intelligence', 'Data Analytics', 'Full Stack Development', 'Clean Energy',
+      'Internet of Things', 'Financial Technology', 'Agricultural Robotics', 'Sustainable Infrastructure'];
+    const sameList = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length
+      && a.every((v, i) => String(v).trim().toLowerCase() === String(b[i]).trim().toLowerCase());
+
     let DB = { roster: [], records: [], settings: JSON.parse(JSON.stringify(DEFAULTS)), tokens: {}, reports: [], reportdata: {}, certs: {}, tasks: [], logs: [] };
 
     const STORE = (() => {
@@ -1861,6 +1921,7 @@
       st.invite = Object.assign({}, INVITE_DEFAULTS, d.settings?.invite || {});
       st.domains = Array.isArray(d.settings?.domains) && d.settings.domains.length
         ? d.settings.domains.slice() : DEFAULTS.domains.slice();
+      if (sameList(st.domains, LEGACY_DOMAINS)) st.domains = DEFAULTS.domains.slice();
       if (!st.adminPin || st.adminPin === 'ced2026') st.adminPin = 'admin123';
       if (!st.recoveryEmail) st.recoveryEmail = (st.invite && st.invite.contact) || 'ced@annauniv.edu';
       return Object.assign({}, d, {                 // sections this version does not know about are kept as they are
@@ -2180,7 +2241,7 @@
     const batchOf = s => (s && s.batch || '').trim() || autoBatch(s && s.startDate);
     function batchList() {
       const m = new Map();
-      DB.roster.forEach(s => {
+      liveRoster().forEach(s => {
         const b = batchOf(s);
         if (!m.has(b)) m.set(b, []);
         m.get(b).push(s);
@@ -2202,7 +2263,10 @@
     }
     /* everything in the admin is scoped to the batch that is open */
     const inBatch = s => S.admin.batch === 'all' || batchOf(s) === S.admin.batch;
-    const rosterView = () => DB.roster.filter(inBatch);
+    /* Everyone CED has accepted. A self-registered intern waiting for approval is on
+       DB.roster but counts for nothing until an admin approves them. */
+    const liveRoster = () => DB.roster.filter(s => !s.pending);
+    const rosterView = () => liveRoster().filter(inBatch);
     function recordsView() {
       if (S.admin.batch === 'all') return DB.records;
       const set = new Set(rosterView().map(s => digits(s.phone)));
@@ -2386,6 +2450,8 @@
         st.step = 'find';
         st.err = 'Your record was changed by CED just now. Sign in again.';
       }
+      if (st.step === 'sent') return SignupSent();
+      if (st.signup) return StudentSignup();
       return st.step === 'home' ? StudentHome() : StudentFind();
     }
 
@@ -2411,8 +2477,10 @@
       ${S.student.err ? `<div class="note bad" style="margin-bottom:14px">${esc(S.student.err)}</div>` : ''}
       <button class="btn primary lg block" onclick="studentFind()">Sign in</button>
       ${!BASE ? `<div class="note bad" style="margin-top:14px">Can't reach the CED database. Check your internet connection; this page keeps trying.</div>`
-          : DB.roster.length === 0 ? `<div class="note bad" style="margin-top:14px">No interns have been added yet. An admin can add them from the Interns page.</div>` : ''}
+          : (DB.roster.length === 0 && signupMode() === 'off') ? `<div class="note bad" style="margin-top:14px">No interns have been added yet. An admin can add them from the Interns page.</div>` : ''}
     </div>
+    ${signupMode() === 'off' ? '' : `
+    <button class="linkrow" style="margin-top:14px" onclick="openSignup()"><span><b>New to CED? Register as an intern</b><br>Fill in your details once and ${signupMode() === 'open' ? 'start marking attendance' : 'CED approves you'}</span>${icon('next')}</button>`}
     <div style="margin-top:14px">${DayRail()}</div>
     <button class="linkrow" onclick="openReportForm()"><span><b>Internship finished?</b><br>Submit your completion report and feedback video</span>${icon('next')}</button>
   </div>`;
@@ -2469,6 +2537,7 @@
 
     function StudentHome() {
       const s = byPhone(S.student.phone), tab = S.student.tab || 'today';
+      if (isPending(s)) return StudentWaiting(s);
       const open = tasksOf(s.phone).filter(t => t.status !== 'done').length;
       const body = ({ today: StudentToday, tasks: StudentTasks, me: StudentMe }[tab] || StudentToday)(s);
       return `
@@ -2661,12 +2730,14 @@
         <textarea class="input" id="me_summary" rows="4" placeholder="A short summary in your own words">${esc(s.summary || '')}</textarea></div>
       <div class="grid2">
         <div class="field"><label for="me_domain">Project domain</label>${domainSelectHTML('me_domain', s.domain, { allowOther: true })}</div>
-        <div class="field"><label for="me_team">Team</label><input class="input" id="me_team" value="${esc(s.team || '')}"></div>
         <div class="field"><label for="me_mentor">Mentor</label><input class="input" id="me_mentor" value="${esc(s.mentor || '')}"></div>
         <div class="field"><label for="me_email">Email</label><input class="input" id="me_email" type="email" value="${esc(s.email || '')}"></div>
+        <div class="field"></div>
       </div>
+      ${teammatesOf(s).length ? `<div class="note" style="margin-bottom:12px">You are in <b>${esc(teamNameOf(s))}</b> with ${esc(teammatesOf(s).map(m => m.name).join(' and '))}. Saving the project title sets it for all of you.</div>` : ''}
       <button class="btn primary block" onclick="saveMyDetails()">Save details</button>
     </div>
+    ${StudentGrouping(s)}
     <div class="card pad" style="margin-top:14px">
       <h3 style="margin-bottom:4px">My completion report</h3>
       <p class="sub" style="margin-bottom:12px">Download the CED template, write your report in Word, then submit it with the completion form. Your attendance and daily work notes above are the record CED keeps.</p>
@@ -2676,14 +2747,396 @@
     }
     async function saveMyDetails() {
       const s = byPhone(S.student.phone); if (!s) return;
-      const prev = Object.assign({}, s), g = id => $('#me_' + id).value.trim();
+      const prev = Object.assign({}, s), g = id => ($('#me_' + id) ? $('#me_' + id).value.trim() : '');
       const email = g('email');
       if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return toast('That email address looks wrong.', 'bad');
-      Object.assign(s, { project: g('project'), summary: g('summary').slice(0, 1500), team: g('team'), mentor: g('mentor'), email, domain: readDomainField('me_domain') });
-      if (!(await saveDB())) { Object.assign(s, prev); return; }
-      render(); toast('Details saved', 'ok');
+      const project = g('project');
+      Object.assign(s, { project, summary: g('summary').slice(0, 1500), mentor: g('mentor'), email, domain: readDomainField('me_domain') });
+      /* one team, one project: the title follows the whole team */
+      const mates = teammatesOf(s), before = mates.map(m => m.project);
+      if (project) mates.forEach(m => { m.project = project; });
+      if (!(await saveDB())) { Object.assign(s, prev); mates.forEach((m, i) => { m.project = before[i]; }); return; }
+      render();
+      toast('Details saved', 'ok');
+      if (project && mates.length) toast(`Project also set for ${mates.map(m => m.name).join(' and ')}`, 'ok');
     }
 
+
+
+
+    /* ============================================================================
+       SELF-REGISTRATION
+       An intern can put themselves on the roster from the sign-in page instead of
+       waiting for CED to type them in. Because a CED certificate is an Anna University
+       credential, a new record is held as pending until an admin approves it: a pending
+       intern can sign in and see their details, but cannot mark attendance and is left
+       out of every count, batch, team and certificate list until approved.
+       Settings → Intern sign-up switches this to approve / open / off.
+       ============================================================================ */
+    const signupMode = () => ['approve', 'open', 'off'].includes(DB.settings.selfRegister) ? DB.settings.selfRegister : 'approve';
+    const isPending = s => !!(s && s.pending);
+    const pendingList = () => DB.roster.filter(isPending)
+      .sort((a, b) => String(b.registeredAt || '').localeCompare(String(a.registeredAt || '')));
+
+    function openSignup() {
+      if (signupMode() === 'off') return toast('CED adds interns from their side. Ask your coordinator.', 'bad');
+      S.student.signup = {
+        name: S.student.name || '', phone: phone10(S.student.phone) || '', email: '', college: '', dept: '', branch: '',
+        regNo: '', domain: '', startDate: todayISO(), endDate: '', mentor: '', batch: '', team: ''
+      };
+      S.student.err = '';
+      render(); window.scrollTo({ top: 0 });
+    }
+    function closeSignup() { S.student.signup = null; S.student.err = ''; render(); window.scrollTo({ top: 0 }); }
+    const suField = (k, v) => { if (S.student.signup) S.student.signup[k] = v; };
+
+    function StudentSignup() {
+      const f = S.student.signup, open = signupMode() === 'open';
+      const batches = batchList().map(b => b.name), teams = teamList().filter(t => !t.full);
+      return `
+  <div class="sec center-narrow">
+    <h1 style="margin-bottom:6px">Register as an intern</h1>
+    <p style="color:var(--muted);margin-bottom:16px">Fill in your details once. ${open
+      ? 'You can start marking attendance straight away.'
+      : 'CED checks them and approves you, usually the same day.'}</p>
+    <div class="card pad">
+      <div class="grid2">
+        <div class="field"><label for="su_name">Full name *</label>
+          <input class="input" id="su_name" value="${esc(f.name)}" placeholder="As it should print on the certificate" oninput="suField('name',this.value)"></div>
+        <div class="field"><label for="su_phone">Mobile number *</label>
+          <input class="input mono" id="su_phone" type="tel" inputmode="numeric" value="${esc(f.phone)}" placeholder="10 digits" oninput="suField('phone',this.value)"></div>
+        <div class="field"><label for="su_email">Email *</label>
+          <input class="input" id="su_email" type="email" value="${esc(f.email)}" placeholder="CED sends your certificate here" oninput="suField('email',this.value)"></div>
+        <div class="field"><label for="su_regNo">Register number</label>
+          <input class="input mono" id="su_regNo" value="${esc(f.regNo)}" placeholder="Prints on your report" oninput="suField('regNo',this.value)"></div>
+      </div>
+      <div class="field"><label for="su_college">College *</label>
+        <input class="input" id="su_college" value="${esc(f.college)}" placeholder="Full name, as it should print" oninput="suField('college',this.value)"></div>
+      <div class="grid2">
+        <div class="field"><label for="su_dept">Degree *</label>
+          <input class="input" id="su_dept" value="${esc(f.dept)}" placeholder="B.E or B.Tech" oninput="suField('dept',this.value)"></div>
+        <div class="field"><label for="su_branch">Branch *</label>
+          <input class="input" id="su_branch" value="${esc(f.branch)}" placeholder="CSE" oninput="suField('branch',this.value)"></div>
+      </div>
+      <div class="grid2 keep2">
+        <div class="field"><label for="su_start">Internship starts *</label>
+          <input class="input mono" type="date" id="su_start" value="${esc(f.startDate)}" oninput="suField('startDate',this.value)"></div>
+        <div class="field"><label for="su_end">Internship ends *</label>
+          <input class="input mono" type="date" id="su_end" value="${esc(f.endDate)}" oninput="suField('endDate',this.value)"></div>
+      </div>
+      <div class="pills" style="margin-top:-4px">${[['2 weeks', 14, 0], ['1 month', 0, 1], ['2 months', 0, 2], ['3 months', 0, 3], ['6 months', 0, 6]].map(([l, d, m]) =>
+        `<button type="button" class="pill" onclick="suEndBy(${d},${m})">${l}</button>`).join('')}</div>
+      <div class="grid2">
+        <div class="field"><label>Project domain *</label>${domainSelectHTML('su_domain', f.domain, {
+          allowOther: true,
+          onChange: "suField('domain',readDomainField('su_domain'))",
+          onOtherInput: "suField('domain',this.value)"
+        })}</div>
+        <div class="field"><label for="su_mentor">Mentor at CED</label>
+          <input class="input" id="su_mentor" value="${esc(f.mentor)}" placeholder="If you know who it is" oninput="suField('mentor',this.value)"></div>
+      </div>
+      <details class="fold"><summary>Batch and team — if you are joining with a group</summary><div>
+        <div class="grid2">
+          <div class="field"><label for="su_batch">Batch</label>
+            <input class="input" id="su_batch" list="suBatchOpts" value="${esc(f.batch)}" placeholder="For example: Dec Batch 1 Vel Tech" oninput="suField('batch',this.value)">
+            <datalist id="suBatchOpts">${batches.map(b => `<option value="${esc(b)}">`).join('')}</datalist></div>
+          <div class="field"><label for="su_team">Team</label>
+            <input class="input" id="su_team" list="suTeamOpts" value="${esc(f.team)}" placeholder="Empty: working alone" oninput="suField('team',this.value)">
+            <datalist id="suTeamOpts">${teams.map(t => `<option value="${esc(t.name)}">${t.count} of ${maxTeam()}</option>`).join('')}</datalist></div>
+        </div>
+        <div class="hint">Up to ${maxTeam()} interns can share one project. You can set these later from your own page.</div>
+      </div></details>
+      ${S.student.err ? `<div class="note bad" style="margin:14px 0">${esc(S.student.err)}</div>` : ''}
+      <button class="btn primary lg block" style="margin-top:14px" onclick="submitSignup()">${open ? 'Register and start' : 'Send to CED'}</button>
+      <button class="btn ghost block" style="margin-top:8px" onclick="closeSignup()">I already have an account</button>
+      <p class="hint center" style="margin-top:12px">Your name and number are how you sign in afterwards, so type them carefully.</p>
+    </div>
+  </div>`;
+    }
+    function suEndBy(days, months) {
+      const f = S.student.signup; if (!f || !f.startDate) return toast('Pick the start date first.', 'bad');
+      const d = new Date(f.startDate + 'T00:00:00');
+      if (days) d.setDate(d.getDate() + days - 1); else { d.setMonth(d.getMonth() + months); d.setDate(d.getDate() - 1); }
+      f.endDate = iso(d); render();
+    }
+    async function submitSignup() {
+      const f = S.student.signup; if (!f) return;
+      const fail = why => { S.student.err = why; render(); toast(why, 'bad'); };
+      const name = String(f.name || '').trim().replace(/\s+/g, ' ');
+      const phone = phone10(f.phone);
+      const email = String(f.email || '').trim();
+      if (!name) return fail('Enter your full name.');
+      if (phone.length < 10) return fail('Enter your full 10-digit mobile number.');
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail('Enter a valid email address.');
+      if (!String(f.college || '').trim()) return fail('Enter your college name.');
+      if (!String(f.dept || '').trim()) return fail('Enter your degree, for example B.E.');
+      if (!String(f.branch || '').trim()) return fail('Enter your branch, for example CSE.');
+      const domain = readDomainField('su_domain') || f.domain;
+      if (!String(domain || '').trim()) return fail('Choose your project domain.');
+      if (!f.startDate || !f.endDate) return fail('Set both the start and end date.');
+      if (f.endDate < f.startDate) return fail('The end date is before the start date.');
+      const clash = byPhone(phone);
+      if (clash) {
+        return fail(isPending(clash)
+          ? 'You have already registered with that number. CED is checking your details.'
+          : 'That number is already on the CED roster — sign in with it instead.');
+      }
+      const team = String(f.team || '').trim().slice(0, 60);
+      if (team && teamMembers(team).length >= maxTeam()) return fail(`"${team}" already has ${maxTeam()} members. Pick another team name.`);
+
+      const open = signupMode() === 'open';
+      const rec = {
+        name, phone, email, regNo: String(f.regNo || '').trim(),
+        college: String(f.college).trim(), dept: String(f.dept).trim(), branch: String(f.branch).trim(),
+        domain: matchDomainOption(domain), mentor: String(f.mentor || '').trim(),
+        batch: String(f.batch || '').trim().slice(0, 60), team,
+        project: '', summary: '', startDate: f.startDate, endDate: f.endDate,
+        registeredAt: new Date().toISOString(), registeredBy: 'self'
+      };
+      if (!open) rec.pending = true;
+      DB.roster.push(rec); dropIndex();
+      if (!(await saveDB())) { DB.roster = DB.roster.filter(s => s !== rec); dropIndex(); return fail('Could not reach the CED database. Try again in a moment.'); }
+      S.student.signup = null; S.student.err = '';
+      S.student.phone = phone; S.student.name = name;
+      if (open) {
+        rememberMe(rec); openStudentHome(rec);
+        render(); toast('Registered. Welcome to CED.', 'ok');
+      } else {
+        S.student.step = 'sent';
+        render(); window.scrollTo({ top: 0 }); toast('Sent to CED for approval', 'ok');
+      }
+    }
+    function SignupSent() {
+      const s = byPhone(S.student.phone);
+      return `
+  <div class="sec center-narrow">
+    <div class="card pad" style="text-align:center">
+      <h1 style="margin-bottom:8px">Thanks, ${esc((S.student.name || '').split(' ')[0] || 'all done')}</h1>
+      <p style="color:var(--muted);margin-bottom:16px">Your details have gone to CED. Once they approve you, sign in with your mobile number and name to mark attendance.</p>
+      ${s ? `<div class="kv"><span>Name</span><b>${esc(s.name)}</b></div>
+        <div class="kv"><span>Mobile</span><b class="mono">${esc(s.phone)}</b></div>
+        <div class="kv"><span>Internship</span><b>${fmtDate(s.startDate)} to ${fmtDate(s.endDate)}</b></div>` : ''}
+      <button class="btn primary block" style="margin-top:16px" onclick="S.student.step='find';render()">Back to sign in</button>
+    </div>
+  </div>`;
+    }
+    /* A pending intern can sign in, but there is nothing to do until CED approves. */
+    function StudentWaiting(s) {
+      return `
+  <div class="sec center-narrow">
+    <div class="pagehead"><div style="min-width:0"><h1>${esc(s.name)}</h1>
+      <p class="sub">${fmtDay(todayISO())}, ${fmtDate(todayISO())}</p></div>
+      <div class="grow"></div>
+      <button class="btn sm ghost" onclick="studentSignOut()">Sign out</button></div>
+    <div class="card pad">
+      <h3 style="margin-bottom:6px">Waiting for CED to approve you</h3>
+      <p class="sub" style="margin-bottom:14px">You registered on ${fmtDate((s.registeredAt || '').slice(0, 10))}. Attendance opens once CED has checked your details — there is nothing you need to do.</p>
+      <div class="kv"><span>College</span><b>${esc(s.college || '—')}</b></div>
+      <div class="kv"><span>Course</span><b>${esc(formatDeptBranch(s.dept, s.branch))}</b></div>
+      <div class="kv"><span>Domain</span><b>${esc(s.domain || '—')}</b></div>
+      <div class="kv"><span>Internship</span><b>${fmtDate(s.startDate)} to ${fmtDate(s.endDate)}</b></div>
+      ${s.batch ? `<div class="kv"><span>Batch</span><b>${esc(s.batch)}</b></div>` : ''}
+      ${s.team ? `<div class="kv"><span>Team</span><b>${esc(s.team)}</b></div>` : ''}
+      <p class="hint" style="margin-top:14px">Something wrong? Ask your CED coordinator to correct it.</p>
+    </div>
+  </div>`;
+    }
+
+    /* ---------- admin: approve the people who registered themselves ---------- */
+    function AdminRequests() {
+      const list = pendingList();
+      const kv = (k, v) => `<div class="kv"><span>${k}</span><b>${esc(v || '—')}</b></div>`;
+      return `
+  <div class="sec">
+    <div class="sec-head">
+      <div><h3>Sign-up requests</h3>
+        <p style="color:var(--muted);font-size:13px;margin-top:2px">
+          Interns who registered themselves. They cannot mark attendance, and are left out of every count, until you approve them.</p></div>
+      <div class="grow"></div>
+      ${list.length > 1 ? `<button class="btn sm" onclick="approveAll()">Approve all ${list.length}</button>` : ''}
+    </div>
+    ${!list.length ? `<div class="card pad"><div class="empty"><b>Nothing waiting</b>New sign-ups from the intern page appear here.</div></div>` : `
+    <div class="batchgrid">
+      ${list.map(s => { const p = phone10(s.phone); return `
+        <div class="card pad batchcard">
+          <div class="sec-head" style="margin-bottom:8px">
+            <h3 style="font-size:17px">${esc(s.name)}</h3><div class="grow"></div>
+            <span class="chip c-warn">Waiting</span></div>
+          ${kv('Mobile', s.phone)}${kv('Email', s.email)}${kv('College', s.college)}
+          ${kv('Course', formatDeptBranch(s.dept, s.branch))}${kv('Register no', s.regNo)}${kv('Domain', s.domain)}
+          ${kv('Internship', `${fmtDate(s.startDate)} to ${fmtDate(s.endDate)}`)}
+          ${s.batch ? kv('Batch', s.batch) : ''}${s.team ? kv('Team', `${s.team} (${teamMembers(s.team).length + 1} with them)`) : ''}
+          ${kv('Registered', fmtDate((s.registeredAt || '').slice(0, 10)))}
+          <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
+            <button class="btn sm primary" style="flex:1" onclick="approveIntern('${p}')">Approve</button>
+            <button class="btn sm" onclick="openIntern('${p}')">Edit first</button>
+            <button class="btn sm ghost" onclick="declineIntern('${p}')">Decline</button>
+          </div>
+        </div>`; }).join('')}
+    </div>`}
+  </div>`;
+    }
+    async function approveIntern(phone) {
+      const s = byPhone(phone); if (!s) return;
+      delete s.pending; s.approvedAt = new Date().toISOString();
+      if (!(await saveDB())) { s.pending = true; return; }
+      dropIndex(); render(); toast(`${s.name} approved`, 'ok');
+    }
+    async function approveAll() {
+      const list = pendingList(); if (!list.length) return;
+      if (!confirm(`Approve all ${list.length} sign-ups? They can mark attendance straight away.`)) return;
+      const snap = clone(DB.roster);
+      list.forEach(s => { delete s.pending; s.approvedAt = new Date().toISOString(); });
+      if (!(await saveDB())) { DB.roster = snap; dropIndex(); return; }
+      dropIndex(); render(); toast(`${list.length} approved`, 'ok');
+    }
+    async function declineIntern(phone) {
+      const s = byPhone(phone); if (!s) return;
+      if (!confirm(`Decline ${s.name}'s sign-up and remove their details? They can register again.`)) return;
+      const snap = clone(DB.roster);
+      DB.roster = DB.roster.filter(x => phone10(x.phone) !== phone10(phone));
+      if (!(await saveDB())) { DB.roster = snap; dropIndex(); return; }
+      dropIndex(); render(); toast('Sign-up declined');
+    }
+
+    /* ============================================================================
+       BATCHES AND TEAMS
+       A batch is the intake an intern belongs to ("Dec Batch 1 Vel Tech"); unnamed, it
+       falls back to the month their internship starts. A team is 2 or 3 interns working
+       on one project together. Both are held as a name on each intern's record, so a
+       team is simply everyone carrying the same team name — no second list to keep in
+       step. Interns can group themselves, and CED can override either from the admin.
+       ============================================================================ */
+    const MAX_TEAM_DEFAULT = 3;
+    const maxTeam = () => Math.max(2, Math.min(6, +(DB.settings.maxTeam || MAX_TEAM_DEFAULT)));
+    const teamKey = v => String(v == null ? '' : v).trim().toLowerCase().replace(/\s+/g, ' ');
+    const teamNameOf = s => String((s && s.team) || '').trim();
+    const teamMembers = name => {
+      const k = teamKey(name);
+      return k ? liveRoster().filter(s => teamKey(s.team) === k) : [];
+    };
+    const teammatesOf = s => teamMembers(teamNameOf(s)).filter(x => phone10(x.phone) !== phone10(s.phone));
+    /* Everyone's team, newest intake first. */
+    function teamList(scope) {
+      const m = new Map();
+      (scope || liveRoster()).forEach(s => {
+        const name = teamNameOf(s); if (!name) return;
+        const k = teamKey(name);
+        if (!m.has(k)) m.set(k, { key: k, name, members: [] });
+        m.get(k).members.push(s);
+      });
+      return [...m.values()].map(t => {
+        const starts = t.members.map(x => x.startDate).filter(Boolean).sort();
+        const projects = t.members.map(x => String(x.project || '').trim()).filter(Boolean);
+        const batches = [...new Set(t.members.map(batchOf))];
+        const stats = t.members.map(m => statsOf(m));   // not map(statsOf): the index would land in statsOf's `upto`
+        return Object.assign(t, {
+          project: projects[0] || '',
+          mixedProject: new Set(projects.map(p => p.toLowerCase())).size > 1,
+          batch: batches.length === 1 ? batches[0] : batches.join(', '),
+          start: starts[0] || null,
+          count: t.members.length,
+          full: t.members.length >= maxTeam(),
+          avg: stats.length ? Math.round(stats.reduce((n, x) => n + x.pct, 0) / stats.length) : 0
+        });
+      }).sort((a, b) => (b.start || '').localeCompare(a.start || '') || a.name.localeCompare(b.name));
+    }
+    /* Teams an intern could still join: not their own, not full. */
+    const joinableTeams = s => teamList().filter(t => teamKey(t.name) !== teamKey(teamNameOf(s)) && !t.full);
+
+    /* A short form of a college name, for suggesting batch names. */
+    function collegeShort(v) {
+      let t = String(v || '').split(',')[0].trim();
+      t = t.replace(/\b(college|institute|institution|university|of|engineering|technology|and|science|arts)\b/gi, m => m)
+        .replace(/\s+/g, ' ').trim();
+      const words = t.split(' ');
+      return words.length > 3 ? words.slice(0, 2).join(' ') : t;
+    }
+    /* Two or three batch names in the house style, for one-tap grouping. */
+    function batchSuggestions(s) {
+      const out = [], seen = new Set();
+      const add = v => { const t = String(v || '').trim(); if (t && !seen.has(t.toLowerCase())) { seen.add(t.toLowerCase()); out.push(t); } };
+      const d = s && s.startDate ? new Date(s.startDate + 'T00:00:00') : new Date();
+      const my = isNaN(d) ? '' : `${MON[d.getMonth()]} ${d.getFullYear()}`;
+      const col = collegeShort(s && s.college);
+      if (my) {
+        add(`${my} Batch 1`);
+        if (col) add(`${my} Batch 1 ${col}`);
+      }
+      batchList().slice(0, 3).forEach(b => add(b.name));
+      return out.slice(0, 4);
+    }
+
+    /* ---------- the intern groups themselves ---------- */
+    function StudentGrouping(s) {
+      const team = teamNameOf(s), mates = teammatesOf(s), mine = teamMembers(team);
+      const cap = maxTeam(), open = joinableTeams(s);
+      const batches = batchList().map(b => b.name);
+      const sugg = batchSuggestions(s).filter(v => v.toLowerCase() !== batchOf(s).toLowerCase());
+      return `
+    <div class="card pad" style="margin-top:14px">
+      <h3 style="margin-bottom:4px">My batch</h3>
+      <p class="sub" style="margin-bottom:12px">The intake you joined with. Use the same name as the rest of your group, for example <b>Dec Batch 1 Vel Tech</b>.</p>
+      <div class="field">
+        <label for="me_batch">Batch name</label>
+        <input class="input" id="me_batch" list="meBatchOpts" value="${esc(s.batch || '')}" placeholder="${esc(autoBatch(s.startDate))} (from your start date)">
+        <datalist id="meBatchOpts">${batches.map(b => `<option value="${esc(b)}">`).join('')}</datalist>
+      </div>
+      ${sugg.length ? `<div class="chiprow" style="margin-top:-2px">${sugg.map(v =>
+        `<button class="daychip" type="button" onclick="document.getElementById('me_batch').value=${JSON.stringify(v).replace(/"/g, '&quot;')}">${esc(v)}</button>`).join('')}</div>` : ''}
+      <p class="hint" style="margin-top:10px">Leave it empty and CED groups you by your start month (${esc(autoBatch(s.startDate))}).</p>
+
+      <h3 style="margin:20px 0 4px">My team</h3>
+      <p class="sub" style="margin-bottom:12px">Up to ${cap} interns can work on one project together. Everyone types the same team name, and the project title is shared.</p>
+      ${team ? `
+        <div class="teambox">
+          <div class="cardhead" style="margin-bottom:8px"><b>${esc(team)}</b><span class="chip ${mine.length > cap ? 'c-bad' : 'c-ok'}">${mine.length} of ${cap}</span></div>
+          <div class="teamrow"><span class="tm me">${esc(s.name)}</span>${mates.map(m => `<span class="tm">${esc(m.name)}</span>`).join('')}</div>
+          ${mates.length ? '' : `<p class="hint" style="margin-top:8px">No one else has joined yet. Ask your teammates to type exactly <b>${esc(team)}</b> here.</p>`}
+          ${mine.length > cap ? `<div class="note bad" style="margin-top:10px">${mine.length} interns are using this name, more than the ${cap} allowed. Check with CED.</div>` : ''}
+          <button class="btn sm ghost" style="margin-top:10px" onclick="leaveTeam()">Leave the team</button>
+        </div>` : `
+        <div class="field">
+          <label for="me_team">Team name</label>
+          <input class="input" id="me_team" list="meTeamOpts" value="" placeholder="Working alone? Leave this empty">
+          <datalist id="meTeamOpts">${open.map(t => `<option value="${esc(t.name)}">${esc(t.count)} of ${cap}</option>`).join('')}</datalist>
+        </div>
+        ${open.length ? `<p class="sub" style="margin-top:-2px">Teams you can join: ${open.slice(0, 6).map(t =>
+          `<button class="linkbtn" type="button" onclick="document.getElementById('me_team').value=${JSON.stringify(t.name).replace(/"/g, '&quot;')}">${esc(t.name)} (${t.count}/${cap})</button>`).join(', ')}</p>` : ''}`}
+      ${team ? `<input type="hidden" id="me_team" value="${esc(team)}">` : ''}
+      <button class="btn primary block" style="margin-top:14px" onclick="saveMyGrouping()">Save batch and team</button>
+    </div>`;
+    }
+    async function saveMyGrouping() {
+      const s = byPhone(S.student.phone); if (!s) return;
+      const batch = ($('#me_batch') ? $('#me_batch').value : '').trim().slice(0, 60);
+      const team = ($('#me_team') ? $('#me_team').value : '').trim().slice(0, 60);
+      const cap = maxTeam();
+      if (team) {
+        const existing = teamMembers(team).filter(x => phone10(x.phone) !== phone10(s.phone));
+        if (existing.length >= cap) {
+          return toast(`"${existing[0].team}" already has ${existing.length} members, the most allowed is ${cap}.`, 'bad');
+        }
+      }
+      const prev = { batch: s.batch, team: s.team, project: s.project };
+      s.batch = batch;
+      s.team = team;
+      /* joining a team means working on its project */
+      const mates = teammatesOf(s), theirs = mates.map(m => String(m.project || '').trim()).find(Boolean);
+      let adopted = '';
+      if (team && theirs && !String(s.project || '').trim()) { s.project = theirs; adopted = theirs; }
+      if (!(await saveDB())) { Object.assign(s, prev); return; }
+      render();
+      toast(team ? `Saved. You are in "${team}".` : 'Saved', 'ok');
+      if (adopted) toast(`Project set to your team's: ${adopted}`, 'ok');
+    }
+    async function leaveTeam() {
+      const s = byPhone(S.student.phone); if (!s) return;
+      if (!confirm(`Leave the team "${teamNameOf(s)}"? Your own attendance and work notes are not affected.`)) return;
+      const prev = s.team; s.team = '';
+      if (!(await saveDB())) { s.team = prev; return; }
+      render(); toast('You have left the team', 'ok');
+    }
 
     /* ---------- Days the intern has not written up yet ---------- */
     function missedWorkDays(s) {
@@ -2862,13 +3315,15 @@
 
     const ADMIN_TITLES = {
       home: 'Home', today: 'Attendance', people: 'Interns', tasks: 'Tasks', certs: 'Certificates', more: 'More',
-      invites: 'Invitations', log: 'Full log', batches: 'Batches', reports: 'Completion forms', setup: 'Settings', import: 'Import interns'
+      invites: 'Invitations', log: 'Full log', batches: 'Batches and teams', reports: 'Completion forms', setup: 'Settings', import: 'Import interns',
+      requests: 'Sign-up requests'
     };
     function AdminView() {
       if (!S.admin.authed) return AdminGate();
       const tab = ADMIN_TITLES[S.admin.tab] ? S.admin.tab : 'home';
       const body = {
         home: AdminHome, today: AdminToday, people: AdminStudents, tasks: AdminTasks, certs: AdminCerts, more: AdminMore,
+        requests: AdminRequests,
         invites: AdminInvites, log: AdminLog, batches: AdminBatches, reports: AdminReports, setup: AdminSetup, import: AdminImport
       }[tab]();
       const bl = batchList(), main = ['home', 'today', 'people', 'tasks', 'certs'];
@@ -2902,7 +3357,9 @@
       ${row("goTab('invites')", 'Invitations', 'Email selected interns their joining details')}
       ${row("goTab('reports')", 'Completion forms', 'Responses from the completion Google Form')}
       ${row("goTab('log')", 'Full attendance log', 'Every entry with time and location')}
-      ${row("goTab('batches')", 'Batches', 'Group and rename intakes')}
+      ${(() => { const w = pendingList().length;
+        return row("goTab('requests')", `Sign-up requests${w ? ` (${w})` : ''}`, w ? `${w} waiting for you to approve` : 'Interns who registered themselves'); })()}
+      ${row("goTab('batches')", 'Batches and teams', 'Group intakes, and put interns on a shared project')}
       ${row('exportFull()', 'Download everything in Excel', 'Summary, daily attendance, tasks and daily work')}
       ${row('downloadReportTemplate()', 'Report template (Word)', 'The blank CED completion report, for interns to fill in themselves')}
       ${row("sessionStorageAuth(false);S.admin.authed=false;go('student')", 'Sign out', 'Close the admin pages on this device')}
@@ -3153,7 +3610,7 @@
         const tk = tasksOf(s.phone);
         return `<tr class="clickable" onclick="openStudent('${phone10(s.phone)}')">
           <td class="name">${esc(s.name)}<div class="mono subline">${esc(s.phone)}</div></td>
-          <td>${esc(s.project || s.domain || '—')}<div class="subline">${esc(s.team || '')}</div></td>
+          <td>${esc(s.project || s.domain || '—')}<div class="subline">${esc(batchOf(s))}${s.team ? ` · ${esc(s.team)} (${teamMembers(s.team).length})` : ''}</div></td>
           <td>${fmtDate(s.startDate)} to ${fmtDate(s.endDate)}</td>
           <td><b>${st.pct}%</b> <span class="subline">${st.register ? `${st.daysPresent} of ${st.days} days` : `${st.attended} of ${st.eligible} sessions`}</span></td>
           <td>${tk.length ? `${tk.filter(t => t.status === 'done').length} of ${tk.length} done` : '—'}</td>
@@ -3198,7 +3655,7 @@
       <h3 class="mh">Days</h3>${DayGrid(s)}
       <details class="fold" style="margin-top:16px"><summary>Details</summary><div>
         ${kv('Mobile', s.phone)}${kv('Email', s.email)}${kv('Register no', s.regNo)}${kv('College', s.college)}${kv('Department', formatDeptBranch(s.dept, s.branch))}
-        ${kv('Domain', s.domain)}${kv('Team', s.team)}${kv('Mentor', s.mentor)}${kv('Batch', batchOf(s))}${kv('Duration', durationText(s.startDate, s.endDate))}</div></details>
+        ${kv('Domain', s.domain)}${kv('Team', s.team ? `${s.team} — ${[s.name].concat(teammatesOf(s).map(m => m.name)).join(', ')}` : '')}${kv('Mentor', s.mentor)}${kv('Batch', batchOf(s))}${kv('Duration', durationText(s.startDate, s.endDate))}</div></details>
       ${recs.length ? `<details class="fold"><summary>Entries with time and location</summary><div>
         ${recs.map(r => `<div class="kv"><span>${fmtDate(r.date)}, ${esc((DB.settings.windows[r.session] || {}).label || r.session)}${r.status === 'late' ? ', late' : ''}</span>
           <b>${r.time ? fmt12(r.time) : 'Entered by CED'}${r.lat ? ` <a href="https://www.google.com/maps?q=${+r.lat},${+r.lng}" target="_blank" rel="noopener">Map</a>` : ''}</b></div>`).join('')}</div></details>` : ''}
@@ -3285,7 +3742,10 @@
           <div class="field"><label for="i_email">Email</label><input class="input" id="i_email" type="email" value="${v('email')}" placeholder="To send the certificate"></div>
           <div class="field"><label for="i_dept">Degree <span class="prints">prints</span></label><input class="input" id="i_dept" value="${v('dept')}" placeholder="B.E or B.Tech"></div>
           <div class="field"><label for="i_branch">Branch <span class="prints">prints</span></label><input class="input" id="i_branch" value="${v('branch')}" placeholder="CSE"></div>
-          <div class="field"><label for="i_team">Team</label><input class="input" id="i_team" value="${v('team')}"></div>
+          <div class="field"><label for="i_team">Team</label>
+            <input class="input" id="i_team" value="${v('team')}" list="teamOpts" placeholder="Empty: working alone">
+            <datalist id="teamOpts">${teamList().map(t => `<option value="${esc(t.name)}">${t.count} of ${maxTeam()}</option>`).join('')}</datalist>
+            ${s && teammatesOf(s).length ? `<p class="hint">With ${esc(teammatesOf(s).map(m => m.name).join(', '))}</p>` : ''}</div>
           <div class="field"><label for="i_mentor">Mentor <span class="prints">prints</span></label><input class="input" id="i_mentor" value="${v('mentor')}" placeholder="Name only"></div>
           <div class="field"><label for="i_regNo">Register number <span class="prints">prints</span></label><input class="input mono" id="i_regNo" value="${v('regNo')}"></div>
           <div class="field"><label for="i_batch">Batch</label><input class="input" id="i_batch" value="${v('batch')}" list="batchOpts" placeholder="Empty: grouped by start month">
@@ -3616,6 +4076,22 @@
         <button class="btn" onclick="document.getElementById('sigIn').click()">${st.certificate.signature ? 'Replace' : 'Upload image'}</button></div>
         <input type="file" id="sigIn" accept="image/png,image/jpeg" class="hide" onchange="handleSignature(this.files[0])">
         <div class="hint">A PNG with a clear background looks best.</div></div>`)}
+    ${fold('signup', 'Intern sign-up', {approve:'Interns register themselves, you approve', open:'Interns register and start straight away', off:'Only CED adds interns'}[signupMode()], `
+      <div class="field"><label for="st_signup">How interns join</label>
+        <select class="input" id="st_signup" onchange="setTop('selfRegister',this.value)">
+          <option value="approve" ${signupMode() === 'approve' ? 'selected' : ''}>They register, you approve (recommended)</option>
+          <option value="open" ${signupMode() === 'open' ? 'selected' : ''}>They register and start straight away</option>
+          <option value="off" ${signupMode() === 'off' ? 'selected' : ''}>Off — only CED adds interns</option>
+        </select></div>
+      <div class="hint">A CED certificate is an Anna University credential, so approving each sign-up keeps the roster to people you know.
+        Anyone waiting is left out of attendance, batches, teams and certificates until approved.
+        ${pendingList().length ? `<button class="linkbtn" type="button" onclick="goTab('requests')">${pendingList().length} waiting now</button>` : ''}</div>`)}
+    ${fold('teams', 'Batches and teams', `Up to ${maxTeam()} interns on one project`, `
+      <div class="grid2"><div class="field"><label for="st_maxteam">Interns allowed on one team</label>
+        <input class="input mono" id="st_maxteam" type="number" min="2" max="6" value="${maxTeam()}" onchange="setTop('maxTeam',Math.max(2,Math.min(6,parseInt(this.value)||3)))"></div>
+        <div class="field"></div></div>
+      <div class="hint">Interns can set their own batch name and join a team from their own page. You can override either on any intern's record, or from
+        <button class="linkbtn" type="button" onclick="goTab('batches')">Batches and teams</button>.</div>`)}
     ${fold('drive', 'Google Drive', driveOn() ? `Connected to ${esc(driveCfg().name || 'your folder')}` : 'Not connected', DriveSetup())}
     ${fold('domain', 'Project domains', `${allDomains().length} in the list`, `
       <div class="chips">${allDomains().map((d, i) => `<span class="chip c-mute">${esc(d)} <button aria-label="Rename ${esc(d)}" onclick="renameDomain(${i})">✎</button><button aria-label="Remove ${esc(d)}" onclick="removeDomain(${i})">✕</button></span>`).join('')}</div>
@@ -3707,6 +4183,11 @@
       const prev = DB.settings[part]; DB.settings[part] = Object.assign({}, prev, { [k]: v });
       const ok = await saveDB(); if (!ok) DB.settings[part] = prev;
       render(); return ok;
+    }
+    async function setTop(k, v) {
+      const prev = DB.settings[k]; DB.settings[k] = v;
+      const ok = await saveDB(); if (!ok) DB.settings[k] = prev;
+      render(); if (ok) toast('Saved', 'ok'); return ok;
     }
     const setGeo = (k, v) => setPart('geofence', k, v);
     const setCert = (k, v) => setPart('certificate', k, v);
@@ -4108,7 +4589,7 @@
         },
         {
           'Name': 'Arun Kumar', 'Mobile Number': '9840000002', 'Register No': '2026CED002', 'Email': 'arun@example.com',
-          'Department': 'B.E. CSE', 'College': 'MIT, Anna University', 'Project Domain': 'Clean Energy', 'Team': 'CleanFutures',
+          'Department': 'B.E. CSE', 'College': 'MIT, Anna University', 'Project Domain': 'Internet of Things', 'Team': 'Sense Works',
           'Mentor': 'Dr. R. Selvan', 'Start Date': '2026-07-15', 'End Date': '2026-09-15',
           'Project Title': 'Solar usage monitor', 'What they did': '', 'Days Present': '', 'Working Days': ''
         }
@@ -4122,12 +4603,12 @@
         if (!confirm(`Replace the current roster (${DB.roster.length} interns) and ${DB.records.length} attendance entries with made-up sample data? This cannot be undone.`)) return;
       }
       const names = [
-        ['Sashi Kumar N', 'FintechBharat', 'B.Tech Information Technology', 'Velammal Engineering College', 'Artificial Intelligence', 'Dr. G.S. Mahalakshmi'],
-        ['Arun Kumar', 'CleanFutures', 'B.E. Computer Science', 'MIT, Anna University', 'Clean Energy Systems', 'Dr. R. Selvan'],
-        ['Divya Shree', 'FintechBharat', 'MBA', 'CEG, Anna University', 'Financial Technology', 'Dr. G.S. Mahalakshmi'],
-        ['Karthik S', 'AgriTech', 'B.E. Electronics', 'SSN College of Engineering', 'Internet of Things', 'Prof. K. Anand'],
-        ['Meera Nair', 'CleanFutures', 'B.Tech Civil', 'ACT, Anna University', 'Sustainable Infrastructure', 'Dr. R. Selvan'],
-        ['Rahul Vetri', 'AgriTech', 'B.E. Mechanical', 'Velammal Engineering College', 'Agricultural Robotics', 'Prof. K. Anand']];
+        ['Sashi Kumar N', 'Insight 3', 'B.Tech Information Technology', 'Velammal Engineering College', 'Data Analytics', 'Dr. G.S. Mahalakshmi'],
+        ['Arun Kumar', 'Insight 3', 'B.E. Computer Science', 'MIT, Anna University', 'Artificial Intelligence and Machine Learning', 'Dr. R. Selvan'],
+        ['Divya Shree', 'Venture Lab', 'MBA', 'CEG, Anna University', 'Entrepreneurship', 'Dr. G.S. Mahalakshmi'],
+        ['Karthik S', 'Sense Works', 'B.E. Electronics', 'SSN College of Engineering', 'Internet of Things', 'Prof. K. Anand'],
+        ['Meera Nair', 'Venture Lab', 'MBA', 'ACT, Anna University', 'Business Management', 'Dr. R. Selvan'],
+        ['Rahul Vetri', 'Sense Works', 'B.E. Mechanical', 'Velammal Engineering College', 'Marketing and Sales', 'Prof. K. Anand']];
       const today = new Date();
       DB.roster = names.map(([name, team, dept, college, domain, mentor], i) => {
         const s = new Date(today); s.setDate(s.getDate() - (30 + i * 6));
@@ -4613,8 +5094,134 @@
           </div>
         </div>`).join('')}
     </div>
+    ${AdminTeams()}
   </div>`;
     }
+    /* ---------- Teams, under the Batches tab ---------- */
+    function AdminTeams() {
+      const scope = rosterView(), teams = teamList(scope), cap = maxTeam();
+      const solo = scope.filter(s => !teamNameOf(s)).length;
+      const over = teams.filter(t => t.count > cap);
+      const enc = v => encodeURIComponent(v).replace(/'/g, '%27');
+      return `
+  <div class="sec" style="margin-top:26px">
+    <div class="sec-head">
+      <div><h3>Teams</h3>
+        <p style="color:var(--muted);font-size:13px;margin-top:2px">
+          Up to ${cap} interns on one project. Interns can group themselves from their own page, or you can set the team on any record.</p></div>
+      <div class="grow"></div>
+      <button class="btn sm" onclick="openTeamBuilder()">Make a team</button>
+    </div>
+    ${over.length ? `<div class="note bad" style="margin-bottom:12px">${over.length} ${over.length === 1 ? 'team has' : 'teams have'} more than ${cap} members: ${esc(over.map(t => `${t.name} (${t.count})`).join(', '))}.</div>` : ''}
+    ${!teams.length ? `<div class="card pad"><div class="empty"><b>No teams yet</b>Interns working together can type the same team name on their own page, or use “Make a team”.</div></div>` : `
+    <div class="batchgrid">
+      ${teams.map(t => `
+        <div class="card pad batchcard">
+          <div class="sec-head" style="margin-bottom:8px">
+            <h3 style="font-size:17px">${esc(t.name)}</h3>
+            <div class="grow"></div>
+            <span class="chip ${t.count > cap ? 'c-bad' : t.count > 1 ? 'c-ok' : ''}">${t.count} of ${cap}</span>
+          </div>
+          <div class="teamrow" style="margin-bottom:10px">${t.members.map(m =>
+        `<button class="tm" onclick="openStudent('${phone10(m.phone)}')">${esc(m.name)}</button>`).join('')}</div>
+          <div class="kv"><span>Project</span><b>${esc(t.project || 'Not set')}</b></div>
+          ${t.mixedProject ? `<p class="sub" style="color:var(--warn,#9a6314)">Members have different project titles.</p>` : ''}
+          <div class="kv"><span>Batch</span><b>${esc(t.batch)}</b></div>
+          <div class="kv"><span>Average attendance</span><b class="mono">${t.avg}%</b></div>
+          <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
+            <button class="btn sm" style="flex:1" onclick="openTeamBuilder(decodeURIComponent('${enc(t.name)}'))">Edit members</button>
+            <button class="btn sm ghost" onclick="renameTeam(decodeURIComponent('${enc(t.name)}'))">Rename</button>
+          </div>
+        </div>`).join('')}
+    </div>`}
+    ${solo ? `<p class="sub" style="margin-top:12px">${solo} ${solo === 1 ? 'intern is' : 'interns are'} working alone.</p>` : ''}
+  </div>`;
+    }
+
+    /* Pick the members of a team in one go. */
+    function openTeamBuilder(name) {
+      const cap = maxTeam(), cur = name ? teamMembers(name) : [];
+      const pre = new Set(cur.map(s => phone10(s.phone)));
+      const t = todayISO();
+      const list = rosterView().filter(s => !s.endDate || s.endDate >= t || pre.has(phone10(s.phone)))
+        .sort((a, b) => a.name.localeCompare(b.name));
+      const projects = cur.map(s => String(s.project || '').trim()).filter(Boolean);
+      openModal(`
+    <div class="modal-head"><div style="flex:1"><h2>${name ? 'Edit team' : 'Make a team'}</h2>
+      <div class="sub">Up to ${cap} interns on one project.</div></div>
+      <button class="btn sm ghost" onclick="closeModal()">Cancel</button></div>
+    <div class="modal-body">
+      <div class="grid2">
+        <div class="field"><label for="tb_name">Team name</label>
+          <input class="input" id="tb_name" value="${esc(name || '')}" placeholder="For example: Team Solar 3"></div>
+        <div class="field"><label for="tb_project">Project title (shared)</label>
+          <input class="input" id="tb_project" value="${esc(projects[0] || '')}" placeholder="Set it for every member"></div>
+      </div>
+      <div class="field"><label for="tb_q">Members <span id="tb_n" class="sub"></span></label>
+        <input class="input" id="tb_q" placeholder="Search by name" oninput="tbFilter()"></div>
+      <div class="picklist" onchange="tbCount()">${list.map(s => {
+        const p = phone10(s.phone), other = teamNameOf(s) && !pre.has(p) ? teamNameOf(s) : '';
+        return `<label data-h="${esc([s.name, batchOf(s), s.college, s.domain].join(' ').toLowerCase())}">
+          <input type="checkbox" value="${p}" ${pre.has(p) ? 'checked' : ''}>
+          <span><b>${esc(s.name)}</b><br><small>${esc(batchOf(s))}${other ? ` · already in ${esc(other)}` : ''}</small></span></label>`;
+      }).join('')}</div>
+      <div style="display:flex;gap:8px;margin-top:14px">
+        <button class="btn primary" style="flex:1" onclick="saveTeamBuilder(${name ? `decodeURIComponent('${encodeURIComponent(name).replace(/'/g, '%27')}')` : 'null'})">Save team</button>
+        ${name ? `<button class="btn ghost" onclick="disbandTeam(decodeURIComponent('${encodeURIComponent(name).replace(/'/g, '%27')}'))">Disband</button>` : ''}
+      </div>
+    </div>`, 'wide');
+      setTimeout(tbCount, 30);
+    }
+    const tbBoxes = () => [...document.querySelectorAll('.picklist input')];
+    function tbCount() {
+      const n = tbBoxes().filter(b => b.checked).length, el = $('#tb_n');
+      if (el) el.textContent = `${n} selected, up to ${maxTeam()}`;
+    }
+    function tbFilter() {
+      const q = $('#tb_q').value.trim().toLowerCase();
+      document.querySelectorAll('.picklist label').forEach(l => l.classList.toggle('hide', !!q && !l.dataset.h.includes(q)));
+    }
+    async function saveTeamBuilder(oldName) {
+      const name = $('#tb_name').value.trim().slice(0, 60);
+      const project = $('#tb_project').value.trim();
+      const who = tbBoxes().filter(b => b.checked).map(b => b.value);
+      if (!name) return toast('Give the team a name.', 'bad');
+      if (!who.length) return toast('Pick at least one member.', 'bad');
+      if (who.length > maxTeam()) return toast(`A team can hold ${maxTeam()} interns; ${who.length} are selected.`, 'bad');
+      const clash = DB.roster.find(s => teamKey(s.team) === teamKey(name) && !who.includes(phone10(s.phone))
+        && teamKey(name) !== teamKey(oldName || ''));
+      if (clash) return toast(`"${name}" is already used by ${clash.name}. Pick another name or edit that team.`, 'bad');
+      const snap = clone(DB.roster);
+      if (oldName) DB.roster.forEach(s => { if (teamKey(s.team) === teamKey(oldName)) s.team = ''; });
+      who.forEach(p => {
+        const s = byPhone(p); if (!s) return;
+        s.team = name;
+        if (project) s.project = project;
+      });
+      if (!(await saveDB())) { DB.roster = snap; return; }
+      closeModal(); render(); toast(`${name}: ${who.length} ${who.length === 1 ? 'member' : 'members'}`, 'ok');
+    }
+    async function renameTeam(name) {
+      const next = prompt(`Rename the team "${name}" to:`, name);
+      if (next === null) return;
+      const v = next.trim();
+      if (!v) return toast('A team needs a name.', 'bad');
+      const clash = DB.roster.find(s => teamKey(s.team) === teamKey(v) && teamKey(s.team) !== teamKey(name));
+      if (clash) return toast(`"${v}" is already in use.`, 'bad');
+      const snap = clone(DB.roster);
+      DB.roster.forEach(s => { if (teamKey(s.team) === teamKey(name)) s.team = v; });
+      if (!(await saveDB())) { DB.roster = snap; return; }
+      render(); toast('Team renamed', 'ok');
+    }
+    async function disbandTeam(name) {
+      const members = teamMembers(name);
+      if (!confirm(`Disband "${name}"? Its ${members.length} ${members.length === 1 ? 'member keeps their own' : 'members keep their'} attendance, work notes and project title.`)) return;
+      const snap = clone(DB.roster);
+      DB.roster.forEach(s => { if (teamKey(s.team) === teamKey(name)) s.team = ''; });
+      if (!(await saveDB())) { DB.roster = snap; return; }
+      closeModal(); render(); toast('Team disbanded');
+    }
+
     async function renameBatch(name) {
       const next = prompt(`Rename the batch "${name}" to:`, name);
       if (next === null) return;
@@ -4625,10 +5232,21 @@
       await saveDB(); render(); toast(`Batch renamed to ${v}`, 'ok');
     }
     function exportBatches() {
-      saveWB([['Batches', batchList().map(b => ({
-        Batch: b.name, Interns: b.count, 'Starts': b.start || '', 'Ends': b.end || '',
-        'Active today': b.active, 'Average attendance %': b.avg, 'Certificates ready': b.ready
-      })), [22, 10, 12, 12, 13, 20, 19]]], `CED_batches_${todayISO()}.xlsx`);
+      saveWB([
+        ['Batches', batchList().map(b => ({
+          Batch: b.name, Interns: b.count, 'Starts': b.start || '', 'Ends': b.end || '',
+          'Active today': b.active, 'Average attendance %': b.avg, 'Certificates ready': b.ready
+        })), [22, 10, 12, 12, 13, 20, 19]],
+        ['Teams', teamList().map(t => ({
+          Team: t.name, Members: t.count, Names: t.members.map(m => m.name).join(', '),
+          Project: t.project || '', Batch: t.batch, 'Average attendance %': t.avg
+        })), [22, 9, 42, 30, 20, 20]],
+        ['Interns', DB.roster.slice().sort((a, b) => batchOf(a).localeCompare(batchOf(b)) || a.name.localeCompare(b.name)).map(s => ({
+          Batch: batchOf(s), Team: s.team || '', Name: s.name, Phone: s.phone,
+          College: s.college || '', Project: s.project || '', Domain: s.domain || '',
+          'Attendance %': statsOf(s).pct
+        })), [22, 20, 24, 14, 30, 30, 20, 13]]
+      ], `CED_batches_and_teams_${todayISO()}.xlsx`);
     }
 
     /* ---------- Certificates page ---------- */
@@ -4996,7 +5614,9 @@ Chennai – 600025`;
       await para([formatDeptBranch(s.dept, s.branch), s.college].filter(v => v && v !== '—').join(', ') || 'College not recorded', font(400, 13), INK, 20);
       y += 12;
       // facts in two columns
-      const facts = [['Internship', `${certDate(s.startDate)} to ${certDate(s.endDate)}`], ['Duration', durationText(s.startDate, s.endDate)], ['Domain', s.domain], ['Team', s.team],
+      const mates = teammatesOf(s);
+      const facts = [['Internship', `${certDate(s.startDate)} to ${certDate(s.endDate)}`], ['Duration', durationText(s.startDate, s.endDate)], ['Domain', s.domain], ['Batch', batchOf(s)],
+        ['Team', s.team ? `${s.team}${mates.length ? ' — with ' + mates.map(m => m.name).join(', ') : ''}` : ''],
         ['Mentor', s.mentor], ['Register number', s.regNo], ['Certificate number', certIssued(p) ? certInfo(p).no : '']].filter(f => f[1]);
       const cw = (R - L) / 2;
       for (let i = 0; i < facts.length; i += 2) {
@@ -5540,7 +6160,9 @@ Chennai – 600025`,
         <div class="bar"><i class="${k === 'morning' ? 'sun' : 'dusk'}" style="width:${active.length ? cnt(k) / active.length * 100 : 0}%"></i></div></div>`;
       const ready = list.filter(s => CERT_STATE(s) === 'eligible').length, late = DB.tasks.filter(x => isOverdue(x) && list.some(s => phone10(s.phone) === phone10(x.phone))).length;
       const soon = list.filter(s => endsWithin(s, 30)).sort((a, b) => a.endDate.localeCompare(b.endDate)), min = DB.settings.certificate.minPct;
+      const waiting = pendingList().length;
       const todo = [
+        waiting && ["goTab('requests')", `${waiting} intern ${waiting === 1 ? 'sign-up is' : 'sign-ups are'} waiting`, 'They registered themselves and cannot mark attendance yet'],
         ready && ['goTab(\'certs\')', `${ready} ${ready === 1 ? 'certificate' : 'certificates'} ready to issue`, 'Finished, with enough attendance'],
         late && ["S.admin.taskF='late';goTab('tasks')", `${late} overdue ${late === 1 ? 'task' : 'tasks'}`, 'Past the finish date'],
         !DB.settings.certificate.signature && ["openFold('cert')", "Add the director's signature", 'Certificates print with an empty space until then'],
